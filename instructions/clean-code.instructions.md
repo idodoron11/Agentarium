@@ -1,12 +1,12 @@
 ---
 description: "Clean code, SOLID, and maintainability guidelines for GitHub Copilot"
-applyTo: "**/*.py"
+applyTo: "**/*.{py,cs,java,ts,tsx,js,jsx,rs,cpp,hpp,cc,c,h,sql,ipynb,yaml,yml}"
 ---
 
 # Clean Code Instructions
 
-Guidelines for writing clean, maintainable, testable, and scalable Python code.
-These complement the Python style instructions — apply both together.
+Guidelines for writing clean, maintainable, testable, and scalable code.
+Apply these principles regardless of language — Python, C#, Java, TypeScript, JavaScript, Rust, C++, C, etc.
 
 ---
 
@@ -14,13 +14,14 @@ These complement the Python style instructions — apply both together.
 
 Names are the most-read part of code. Optimize for the reader, not the writer.
 
-- **Be precise**: `user_email` over `data`; `retry_count` over `n`; `is_authenticated` over `flag`
+- **Be precise**: `userEmail` over `data`; `retryCount` over `n`; `isAuthenticated` over `flag`
 - **Reveal intent**: the name should answer *why it exists* and *what it does*
-- **Avoid noise words**: `user_info`, `track_data`, `manager`, `helper`, `utils` are red flags — be specific
-- **Boolean names**: use `is_`, `has_`, `can_`, `should_` prefixes (`is_empty`, `has_metadata`, `can_retry`)
-- **Collections**: use plural nouns (`tracks`, `playlist_ids`); use singular for single items
-- **Functions & methods**: start with a verb that describes the action (`fetch_`, `build_`, `calculate_`, `find_`, `validate_`)
-- **Constants**: `UPPER_SNAKE_CASE`; define them at module level, never as magic literals inline
+- **One name per concept**: reuse the existing name for a concept. When two names look alike, make each name show how it differs.
+- **Avoid noise words**: `UserInfo`, `TrackData`, `Manager`, `Helper`, `Utils` are red flags — be specific
+- **Boolean names**: use `is`, `has`, `can`, `should` prefixes (`isEmpty`, `hasMetadata`, `canRetry`)
+- **Collections**: use plural nouns (`tracks`, `playlistIds`); use singular for single items
+- **Functions & methods**: start with a verb that describes the action (`fetch`, `build`, `calculate`, `find`, `validate`)
+- **Constants**: use the idiom of your language (`MAX_RETRIES`, `MaxRetries`, `MAX_RETRIES`) — never inline magic literals
 
 ```python
 # ❌ Bad
@@ -42,32 +43,34 @@ def filter_matched_tracks(tracks: list[Track], include_skipped: bool = False) ->
 
 - **Do one thing**: a function that does two things should be two functions
 - **Keep them short**: aim for < 20 lines; if it needs scrolling, split it
-- **Limit parameters**: > 3 parameters is a signal to introduce a dataclass or config object
+- **Limit parameters**: > 3 parameters is a signal to introduce a config struct/object/record
 - **No flag arguments**: a boolean parameter that changes behavior is two functions in disguise
 - **Return early** (guard clauses): handle invalid/edge cases at the top, keep the happy path unindented
 
-```python
-# ❌ Bad: flag argument + deeply nested happy path
-def sync_track(track, force=False):
-    if track:
-        if force or not track.spotify_ref:
-            result = matcher.match(track)
-            if result:
-                track.spotify_ref = result
-                return True
-    return False
+```java
+// ❌ Bad: flag argument + deeply nested happy path
+public boolean syncTrack(Track track, boolean force) {
+    if (track != null) {
+        if (force || track.getSpotifyRef() == null) {
+            String result = matcher.match(track);
+            if (result != null) {
+                track.setSpotifyRef(result);
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
-# ✅ Good: guard clauses + split by intent
-def sync_track(track: LocalTrack) -> bool:
-    if not track:
-        return False
-    if track.spotify_ref and not _should_force_sync(track):
-        return False
-    result = matcher.match(track)
-    if not result:
-        return False
-    track.spotify_ref = result
-    return True
+// ✅ Good: guard clauses, no flag argument
+public boolean syncTrack(Track track) {
+    if (track == null) return false;
+    if (track.getSpotifyRef() != null && !shouldForceSync(track)) return false;
+    String result = matcher.match(track);
+    if (result == null) return false;
+    track.setSpotifyRef(result);
+    return true;
+}
 ```
 
 ---
@@ -77,86 +80,88 @@ def sync_track(track: LocalTrack) -> bool:
 ### S — Single Responsibility
 Each class/module has exactly one reason to change.
 
-```python
-# ❌ Bad: one class does matching AND persistence
-class TrackMatcher:
-    def match(self, track): ...
-    def save_to_file(self, track): ...
+```csharp
+// ❌ Bad: one class does matching AND persistence
+public class TrackMatcher {
+    public Track? Match(LocalTrack track) { ... }
+    public void SaveToDatabase(Track track) { ... }  // wrong responsibility
+}
 
-# ✅ Good: separate concerns
-class TrackMatcher:
-    def match(self, track: LocalTrack) -> str | None: ...
-
-class TrackRepository:
-    def save(self, track: LocalTrack) -> None: ...
+// ✅ Good: separate concerns
+public class TrackMatcher {
+    public Track? Match(LocalTrack track) { ... }
+}
+public class TrackRepository {
+    public void Save(Track track) { ... }
+}
 ```
 
 ### O — Open/Closed
 Classes should be open for extension, closed for modification.
-Prefer composition and polymorphism over `if/elif` chains keyed on type.
+Prefer composition and polymorphism over `if/elif/else-if` chains keyed on type.
 
-```python
-# ❌ Bad: must modify this function to support a new source
-def get_track_title(track):
-    if track.source == "local":
-        return track.id3_title
-    elif track.source == "spotify":
-        return track.api_name
+```typescript
+// ❌ Bad: must modify this function to support a new source
+function getTrackTitle(track: any): string {
+    if (track.source === "local") return track.id3Title;
+    else if (track.source === "spotify") return track.apiName;
+    throw new Error("Unknown source");
+}
 
-# ✅ Good: each track type owns its behavior
-class Track(ABC):
-    @property
-    @abstractmethod
-    def title(self) -> str: ...
-
-class LocalTrack(Track):
-    @property
-    def title(self) -> str:
-        return self._tag.title
-
-class SpotifyTrack(Track):
-    @property
-    def title(self) -> str:
-        return self._data["name"]
+// ✅ Good: each type owns its behavior
+interface Track {
+    readonly title: string;
+}
+class LocalTrack implements Track {
+    get title() { return this.tags.title; }
+}
+class SpotifyTrack implements Track {
+    get title() { return this.data.name; }
+}
 ```
 
 ### L — Liskov Substitution
 Subclasses must be usable wherever the base class is expected — no surprises.
 
 - Never narrow preconditions or widen postconditions in overrides
-- If a subclass must raise `NotImplementedError` for part of the interface, the abstraction is wrong — split it
+- If a subclass must throw `NotImplementedException` / `UnsupportedOperationException` / panic for part of the interface, the abstraction is wrong — split it
 
 ### I — Interface Segregation
-Keep abstract bases small and focused. Clients should not depend on methods they don't use.
+Keep interfaces small and focused. Clients should not depend on methods they don't use.
 
-```python
-# ❌ Bad: forces every track to implement Spotify-specific methods
-class Track(ABC):
-    def title(self) -> str: ...
-    def fetch_audio_features(self) -> dict: ...  # only meaningful for Spotify
+```java
+// ❌ Bad: forces every track to implement Spotify-specific methods
+public interface Track {
+    String title();
+    Map<String, Object> fetchAudioFeatures(); // not all tracks have this
+}
 
-# ✅ Good: split the interface
-class Track(ABC):
-    def title(self) -> str: ...
-
-class RemoteTrack(Track, ABC):
-    def fetch_audio_features(self) -> dict: ...
+// ✅ Good: split the interface
+public interface Track {
+    String title();
+}
+public interface RemoteTrack extends Track {
+    Map<String, Object> fetchAudioFeatures();
+}
 ```
 
 ### D — Dependency Inversion
 High-level modules depend on abstractions, not concrete implementations.
 Pass dependencies in; don't create them inside a function.
 
-```python
-# ❌ Bad: hard-coded dependency
-class PlaylistSyncer:
-    def __init__(self):
-        self._matcher = SpotifyMatcher()  # impossible to test or swap
+```rust
+// ❌ Bad: hard-coded concrete type, impossible to test or swap
+struct PlaylistSyncer {
+    matcher: SpotifyMatcher,
+}
 
-# ✅ Good: inject the dependency
-class PlaylistSyncer:
-    def __init__(self, matcher: Matcher) -> None:
-        self._matcher = matcher
+// ✅ Good: depend on the trait
+pub struct PlaylistSyncer<M: Matcher> {
+    matcher: M,
+}
+impl<M: Matcher> PlaylistSyncer<M> {
+    pub fn new(matcher: M) -> Self { Self { matcher } }
+}
 ```
 
 ---
@@ -166,23 +171,24 @@ class PlaylistSyncer:
 Every piece of knowledge should have a single, authoritative representation.
 
 - Extract duplicated logic into a named function — even if called only twice, if both usages encode the same concept
-- Deduplicate configuration into constants or dataclasses
-- Prefer data-driven structure over copy-pasted `if/elif` blocks
+- Deduplicate configuration into constants or config objects
+- Prefer data-driven structure over copy-pasted `if/else-if` blocks
 - **Rule of three**: tolerate duplication once; refactor on the third occurrence
 
-```python
-# ❌ Bad: same normalization logic in two places
-def match_by_title(query: str) -> ...:
-    q = query.lower().strip().replace("-", " ")
+```csharp
+// ❌ Bad: same normalization duplicated in two places
+public void MatchByTitle(string query) {
+    var q = query.ToLowerInvariant().Trim().Replace("-", " ");
     ...
-
-def search_library(query: str) -> ...:
-    q = query.lower().strip().replace("-", " ")
+}
+public void SearchLibrary(string query) {
+    var q = query.ToLowerInvariant().Trim().Replace("-", " ");
     ...
+}
 
-# ✅ Good: extracted once, named clearly
-def normalize_query(query: str) -> str:
-    return query.lower().strip().replace("-", " ")
+// ✅ Good: extracted once, named clearly
+private static string NormalizeQuery(string query)
+    => query.ToLowerInvariant().Trim().Replace("-", " ");
 ```
 
 ---
@@ -190,22 +196,24 @@ def normalize_query(query: str) -> str:
 ## Abstraction Levels
 
 Each function should operate at a single level of abstraction.
-Mix high-level orchestration with low-level detail is hard to read and test.
+Mixing high-level orchestration with low-level detail is hard to read and test.
 
-```python
-# ❌ Bad: mixes orchestration with raw string parsing
-def import_playlist(path: str) -> None:
-    with open(path) as f:
-        lines = [l.strip() for l in f if not l.startswith("#") and l.strip()]
-    tracks = [LocalTrack(p) for p in lines]
-    playlist = SpotifyPlaylist.create(tracks[0].title)
+```java
+// ❌ Bad: mixes orchestration with low-level parsing details
+public void importPlaylist(String path) throws IOException {
+    List<String> lines = Files.readAllLines(Path.of(path)).stream()
+        .filter(l -> !l.startsWith("#") && !l.isBlank()).collect(toList());
+    List<Track> tracks = lines.stream().map(LocalTrack::new).collect(toList());
+    Playlist playlist = spotifyClient.createPlaylist(tracks.get(0).title());
     ...
+}
 
-# ✅ Good: each level reads as a summary of the one below
-def import_playlist(path: str) -> None:
-    tracks = _load_tracks_from_m3u(path)
-    playlist = _create_spotify_playlist(tracks)
-    _sync_tracks_to_playlist(playlist, tracks)
+// ✅ Good: each level reads as a summary of the one below
+public void importPlaylist(String path) throws IOException {
+    List<Track> tracks = loadTracksFromM3u(path);
+    Playlist playlist = createSpotifyPlaylist(tracks);
+    syncTracksToPlaylist(playlist, tracks);
+}
 ```
 
 ---
@@ -219,46 +227,44 @@ Write code that is easy to test in isolation.
 - **Pure functions first** — prefer functions with no side effects; isolate I/O at the edges
 - **Small units** — a function that does one thing is trivially testable
 - **Avoid hidden coupling to filesystem, time, or network** — pass these as parameters or behind interfaces
-- **Design for fakes** — if a class is hard to fake, its interface is probably too large
+- **Design for fakes/mocks** — if a class is hard to stub, its interface is probably too large
 
-```python
-# ❌ Hard to test: couples business logic to system time
-def is_token_expired() -> bool:
-    return datetime.now() > self._expiry
+```typescript
+// ❌ Hard to test: hidden dependency on the system clock
+function isTokenExpired(expiry: Date): boolean {
+    return new Date() > expiry;
+}
 
-# ✅ Easy to test: time is injected
-def is_token_expired(now: datetime | None = None) -> bool:
-    return (now or datetime.now()) > self._expiry
+// ✅ Easy to test: inject time as a parameter
+function isTokenExpired(expiry: Date, now: Date = new Date()): boolean {
+    return now > expiry;
+}
 ```
 
 ---
 
 ## Error Handling
 
-- **Be explicit**: catch specific exception types, never bare `except:`
+- **Be explicit**: catch specific exception/error types, never a bare catch-all
 - **Fail fast**: validate inputs at function entry, before doing any work
-- **Define domain exceptions**: use custom exception classes for expected failure modes
-- **Don't swallow errors**: if you catch, either handle or re-raise with context
-- **Propagate context**: use `raise X from e` to preserve the original traceback
+- **Define domain exceptions**: use custom exception/error types for expected failure modes
+- **Don't swallow errors**: if you catch, either handle or re-throw with context
+- **Propagate context**: preserve the original cause/stack (`raise X from e`, `throw new X(msg, cause)`, `?`, etc.)
 
-```python
-# ❌ Bad
-def load_track(path):
-    try:
-        return LocalTrack(path)
-    except:
-        return None  # caller has no idea what went wrong
+```rust
+// ❌ Bad: swallows the error, caller has no idea what went wrong
+fn load_track(path: &Path) -> Option<Track> {
+    Track::from_path(path).ok()
+}
 
-# ✅ Good
-class TrackLoadError(Exception): ...
-
-def load_track(path: str) -> LocalTrack:
-    if not Path(path).exists():
-        raise FileNotFoundError(f"Track file not found: {path}")
-    try:
-        return LocalTrack(path)
-    except Exception as e:
-        raise TrackLoadError(f"Failed to load track at {path}") from e
+// ✅ Good: propagate with context
+fn load_track(path: &Path) -> Result<Track, TrackLoadError> {
+    if !path.exists() {
+        return Err(TrackLoadError::NotFound(path.to_owned()));
+    }
+    Track::from_path(path)
+        .map_err(|e| TrackLoadError::ParseFailed { path: path.to_owned(), source: e })
+}
 ```
 
 ---
@@ -266,35 +272,45 @@ def load_track(path: str) -> LocalTrack:
 ## Complexity & Readability
 
 - **Cyclomatic complexity**: aim for ≤ 5 per function; refactor when it grows
-- **Nesting depth**: max 2–3 levels; use guard clauses, extracted helpers, or comprehensions to flatten
-- **Comprehensions**: use for simple transformations; switch to a loop when logic needs explanation
+- **Nesting depth**: max 2–3 levels; use guard clauses, extracted helpers, or collection operations to flatten
+- **Inline expressions**: use them for simple transformations; switch to a named variable or loop when logic needs explanation
 - **Comments explain *why*, not *what***: the code describes what happens; a comment explains a non-obvious constraint, trade-off, or domain rule
 - **Dead code**: delete it; version control is the history
 
-```python
-# ❌ Bad comment (restates the code)
-# increment counter by 1
-retry_count += 1
+```cpp
+// ❌ Bad comment — restates the code
+retry_count++;  // increment retry count
 
-# ✅ Good comment (explains the non-obvious rule)
-# Spotify rate-limits to 1 req/s; back off exponentially after the first failure
+// ✅ Good comment — explains the non-obvious constraint
+// Ring buffer size must be a power of 2 to allow cheap modulo via bitmask
+static constexpr size_t BUFFER_SIZE = 1024;
+
+// ✅ Good comment — explains the domain rule
+// VAT is applied at invoice generation time, not here — keep this as the net amount
+const double total = price * quantity;
 ```
 
 ---
 
 ## Scalability & Maintainability
 
-- **Prefer immutability**: use `dataclasses(frozen=True)` or `NamedTuple` for value objects
+- **Prefer immutability**: use `frozen=True` dataclasses, `record`, `final`, `const`, or `readonly` where the language supports it for value objects
 - **Encapsulate change**: identify the parts most likely to change and hide them behind an interface
 - **Avoid premature optimization**: write clear code first; optimize only when profiling shows a bottleneck
 - **Configuration over hardcoding**: thresholds, limits, external URLs belong in config, not in logic
 - **Consistent patterns**: pick one approach per problem domain and apply it throughout; inconsistency is its own form of complexity
 
+```csharp
+// ✅ Immutable value object using a record
+public record TrackId(string Value);
+```
+
 ---
 
 ## Module & Package Design
 
-- **Single purpose per module**: a module named `utils.py` is always a sign of unclear ownership
-- **Explicit public API**: use `__all__` in modules that are imported by external code
-- **Avoid circular imports**: if two modules need each other, extract the shared concept into a third
+- **Single purpose per module/namespace**: a file named `utils`, `helpers`, or `misc` is always a sign of unclear ownership
+- **Explicit public API**: use visibility modifiers (`public`/`internal`/`__all__`/`pub`) to clearly communicate what is part of the contract
+- **Avoid circular dependencies**: if two modules need each other, extract the shared concept into a third
 - **Flat is better than nested**: don't add sub-packages until the namespace genuinely needs it
+- **Language-specific conventions**: follow the idioms of the language (`src/` layout in Rust, packages in Java, namespaces in C#, ES modules in TypeScript)

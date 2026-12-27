@@ -4,6 +4,10 @@
 
 set -uo pipefail
 
+# GitHub's runner ignores SIGPIPE, which turns a pipe closed early into a "Broken pipe" line on stderr.
+# Ignore it here too, so the output assertions behave the same on every machine.
+trap '' PIPE
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SYNC="$ROOT/scripts/sync-shared.sh"
 FIXTURE="$ROOT/tests/fixtures/sync-shared"

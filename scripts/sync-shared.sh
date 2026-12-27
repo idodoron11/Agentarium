@@ -34,6 +34,9 @@ render() {
     cat "$ROOT/shared/$1"
 }
 
+rendered="$(mktemp)"
+trap 'rm -f "$rendered"' EXIT
+
 stale=0
 while read -r source skill; do
     [ -z "$source" ] && continue
@@ -43,14 +46,15 @@ while read -r source skill; do
     fi
     target="$dir/$source"
     shown="${target#"$ROOT/"}"
-    if render "$source" | cmp -s - "$target"; then
+    render "$source" > "$rendered"
+    if cmp -s "$rendered" "$target"; then
         continue
     fi
     if [ "$check" = true ]; then
         echo "Out of date: $shown (run scripts/sync-shared.sh)" >&2
         stale=1
     else
-        render "$source" > "$target"
+        cat "$rendered" > "$target"
         echo "Updated: $shown"
     fi
 done <<< "$MAPPINGS"

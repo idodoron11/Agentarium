@@ -90,19 +90,13 @@ Azure DevOps runs on `az` alone: the Azure DevOps MCP server (v2.9 onward) retur
 **Read**:
 - Metadata: `az repos pr show --id <n>` → `title`, `description`, `status`, `isDraft`, `createdBy`, `sourceRefName` (head branch), `targetRefName` (base), `lastMergeSourceCommit.commitId` (head), `lastMergeTargetCommit.commitId`, `repository.id`, `repository.remoteUrl`.
 - Authenticated account: `az account show --query user.name -o tsv`, matched against `uniqueName` fields.
-- Diff: `az repos` has no diff command. Clone into a temp directory and diff the two commits:
+- Diff: `az repos` has no diff command. Clone into a temp directory with an AAD token and diff the two commits:
   ```sh
-  curl -sI https://dev.azure.com/<org> | grep -i x-vss-resourcetenant
-  GIT_TERMINAL_PROMPT=0 git clone --filter=blob:none --no-checkout -c credential.helper= \
-    -c credential.https://<host>.helper='!f() { echo username=az; echo password=$(az account get-access-token --tenant <tenantId> --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv); }; f' \
-    <remoteUrl> <tmpdir> &&
-  git -C <tmpdir> fetch origin <head> <targetHead> &&
+  TOKEN=$(az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv)
+  git -c http.extraHeader="Authorization: Bearer $TOKEN" clone --filter=blob:none --no-checkout <remoteUrl> <tmpdir>
+  git -C <tmpdir> -c http.extraHeader="Authorization: Bearer $TOKEN" fetch origin <head> <targetHead>
   git -C <tmpdir> diff <targetHead>...<head>
   ```
-  `<tenantId>` is the header value the first command prints; git needs it because the org's tenant can differ from the default `az` tenant, even when the **Check** passes. `<host>` is the host in `<remoteUrl>`, without any `<user>@`.
-
-  The clone keeps the credential helper in its own config, so every later `git -C <tmpdir>` command signs in by itself, for that host only. If the clone fails to authenticate, run it again without the two `-c` options to use the machine's own git credentials; if that also fails, give the user the Tier 2 guidance.
-
   The same clone serves file reads (`git -C <tmpdir> show <ref>:<path>`). Delete it afterwards.
 - File at a ref without git: `az devops invoke --area git --resource items --route-parameters project=<project> repositoryId=<repoId> --query-parameters path=/<path> versionDescriptor.version=<branch> versionDescriptor.versionType=branch includeContent=true --api-version 7.1`
 
